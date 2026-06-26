@@ -1,0 +1,25 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+build/
+dist/
+
+# Environments / uv
+.venv/
+.env
+uv.lock
+
+# Tooling caches
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# Scan artifacts
+*.sarif
+gitleaks-report.json
+trivy-report.json
+
+# OS / editor
+.DS_Store
