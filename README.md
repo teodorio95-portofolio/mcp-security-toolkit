@@ -52,6 +52,29 @@ flowchart LR
 
 Both wrap **open-source** scanners and return **structured JSON**, so the agent gets machine-readable findings instead of scraping CLI text. The server speaks MCP over **stdio**, so it runs anywhere a client can spawn a subprocess — no ports, no daemon, no cloud.
 
+## Scanning a GitHub repo (clone first)
+
+The tools take a **local filesystem path, not a GitHub URL**. To scan a remote
+repo it must first be cloned to disk; you then hand the tool the local path:
+
+```bash
+git clone https://github.com/owner/repo.git
+# then ask the agent: "scan ./repo with trivy and gitleaks"
+```
+
+**The server itself never clones.** Whether a clone happens automatically depends
+entirely on the *client* you connect it to:
+
+| Client | Can it clone for you? |
+|--------|----------------------|
+| Agent **with a shell/terminal tool** (e.g. Claude Code, Cline with command execution) | ✅ Yes — it runs `git clone` with its *own* tool, then calls `trivy_fs_scan` on the result. Two steps, two different tools (one the agent's, one ours). |
+| Agent connected to **only this server** (e.g. the MCP Inspector, or a model wired to this server alone) | ❌ No — clone manually first, then pass the local path. |
+| **This server's tools** | ❌ Never — there is no clone tool here; the path must already exist on disk (a missing path returns a clear error). |
+
+> **History caveat:** `gitleaks_scan` uses `gitleaks dir`, which scans the
+> **working tree as it is now** — it does *not* walk git history, so a secret that
+> was committed and later deleted won't be caught (that would need `gitleaks git`).
+
 ## Prerequisites
 
 - [Python](https://www.python.org/) ≥ 3.10
