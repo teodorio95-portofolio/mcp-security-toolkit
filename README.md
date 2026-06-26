@@ -1,6 +1,6 @@
 # mcp-security-toolkit
 
-> Project **#6** of the DevSecOps portfolio: a **local, free** [MCP](https://modelcontextprotocol.io) server that exposes the portfolio's security scanners (Trivy, Gitleaks) as tools an AI agent can call — turning "run a scan" into something an LLM does for you, with **zero API cost**.
+> Project **#6** of the DevSecOps portfolio: a **local, free** [MCP](https://modelcontextprotocol.io) server that exposes the portfolio's security scanners (Trivy, Gitleaks, Checkov, Semgrep) as tools an AI agent can call — turning "run a scan" into something an LLM does for you, with **zero API cost**.
 
 This is project **#6**. It makes the rest of the portfolio *agent-accessible*: instead of a human typing `trivy fs`, an MCP-aware agent calls the `trivy_fs_scan` tool and reasons over the JSON it gets back.
 
@@ -15,7 +15,7 @@ This is project **#6**. It makes the rest of the portfolio *agent-accessible*: i
 
 ## The story this repo tells
 
-> "My security tooling isn't just CLI I run by hand — it's an MCP server. Any agent (a local Ollama model, Cline, or Claude) can call `trivy_fs_scan` and `gitleaks_scan` and reason over the findings. And it's all free and reproducible: a local Python server, open-source scanners, no paid API required."
+> "My security tooling isn't just CLI I run by hand — it's an MCP server. Any agent (a local Ollama model, Cline, or Claude) can call `trivy_fs_scan`, `gitleaks_scan`, `checkov_scan` and `semgrep_scan` and reason over the findings. And it's all free and reproducible: a local Python server, open-source scanners, no paid API required."
 
 ## Architecture
 
@@ -29,28 +29,50 @@ flowchart LR
     subgraph server["mcp-security-toolkit (stdio)"]
         T1[trivy_fs_scan]
         T2[gitleaks_scan]
+        T3[checkov_scan]
+        T4[semgrep_scan]
     end
     subgraph scanners["open-source scanners"]
         TR[(Trivy)]
         GL[(Gitleaks)]
+        CK[(Checkov)]
+        SG[(Semgrep)]
     end
     I --> server
     O --> server
     C -->|"MCP / JSON-RPC over stdio"| server
     T1 --> TR
     T2 --> GL
+    T3 --> CK
+    T4 --> SG
     TR -->|JSON report| server
     GL -->|JSON report| server
+    CK -->|compact JSON| server
+    SG -->|compact JSON| server
 ```
 
 ## Tools
 
 | Tool | Wraps | Returns |
 |------|-------|---------|
-| `trivy_fs_scan` | `trivy fs --format json` | Dependency/OS CVEs (+ secrets) found in a local path |
-| `gitleaks_scan` | `gitleaks dir --report-format json` | Hard-coded secrets / credentials found in a local path |
+| `trivy_fs_scan` | `trivy fs --format json` | Dependency/OS CVEs (+ secrets) in a local path |
+| `gitleaks_scan` | `gitleaks dir --report-format json` | Hard-coded secrets / credentials in a local path |
+| `checkov_scan` | `checkov -d --output json --compact` | IaC misconfigurations (Terraform / K8s / Dockerfile / Helm) |
+| `semgrep_scan` | `semgrep scan --json` | SAST findings in source code |
 
-Both wrap **open-source** scanners and return **structured JSON**, so the agent gets machine-readable findings instead of scraping CLI text. The server speaks MCP over **stdio**, so it runs anywhere a client can spawn a subprocess — no ports, no daemon, no cloud.
+All four wrap **open-source** scanners and return **structured JSON**, so the agent gets machine-readable findings instead of scraping CLI text. The server speaks MCP over **stdio**, so it runs anywhere a client can spawn a subprocess — no ports, no daemon, no cloud.
+
+**Keeping the JSON small.** Checkov and Semgrep can emit *huge* reports. To stay
+within an LLM's context window, `checkov_scan` and `semgrep_scan` return a
+**compact, filtered summary** rather than raw output: only failures, trimmed to a
+few fields, filtered by severity, and capped at `max_findings` (default 50). The
+full counts are always reported, and a `truncated` flag tells you when findings
+were omitted. `trivy_fs_scan` likewise defaults to `HIGH,CRITICAL` +
+`--ignore-unfixed` to cut noise at the source.
+
+> Semgrep's default `config="auto"` fetches rules from the registry on first use
+> (needs network once); pass a local rules path or a pinned pack like
+> `p/security-audit` for fully offline runs.
 
 ## Scanning a GitHub repo (clone first)
 
@@ -82,6 +104,8 @@ entirely on the *client* you connect it to:
 - [Node.js](https://nodejs.org/) (only for `npx`, used by the MCP Inspector)
 - [Trivy](https://aquasecurity.github.io/trivy/) — `brew install trivy`
 - [Gitleaks](https://github.com/gitleaks/gitleaks) — `brew install gitleaks`
+- [Checkov](https://www.checkov.io/) — `brew install checkov` (or `pip install checkov`)
+- [Semgrep](https://semgrep.dev/) — `brew install semgrep` (or `pip install semgrep`)
 
 The scanners are looked up on `PATH` at call time; a clear error is returned if one is missing.
 
@@ -173,7 +197,7 @@ mcp-security-toolkit/
 ├── src/
 │   └── mcp_security_toolkit/
 │       ├── __init__.py
-│       └── server.py            # FastMCP server: trivy_fs_scan + gitleaks_scan
+│       └── server.py            # FastMCP server: trivy / gitleaks / checkov / semgrep
 ├── tests/
 │   └── test_server.py           # smoke tests (no scanners required)
 ├── Makefile                     # up / inspect / test / down / help
